@@ -7,7 +7,42 @@ const studyPanel=(()=>{
   let selected=modes.find(b=>b.dataset.track===params.get('track'))?.dataset.track||'E';
   const shifts=[...panel.querySelectorAll('[data-shift]')];
   let rightPercent=Number(shifts.find(b=>b.dataset.shift===params.get('shift'))?.dataset.shift??10);
-  const adjustable=()=>selected==='C'||selected==='C2';
+  let auto=params.get('fit')==='1', inspect=false, details=[];
+  const centering=()=>selected==='C' && auto;
+  const inspecting=()=>selected==='C' && inspect;
+  const readEdges=()=>centering()||inspecting()||state==='record';
+  const adjustable=()=>selected==='C2'||(selected==='C'&&!auto);
+  // Each frame keeps its own measurements for paused and live comparison.
+  // Only the across-finger component changes. Never edit the stored C pose.
+  function display(poses,points){
+    details=points;
+    if(!centering())return poses[selected];
+    return poses.C.map((p,i)=>{
+      if(!p||!points[i]?.offset)return p;
+      const d=points[i].offset*p.len;
+      return {...p,x:p.x-Math.sin(p.ang)*d,y:p.y+Math.cos(p.ang)*d};
+    });
+  }
+  function outline(c){
+    const unit=Math.max(.8,Math.min(canvas.width,canvas.height)/400);
+    c.lineWidth=2.8*unit;c.strokeStyle='rgba(22,23,28,.8)';c.stroke();
+    c.lineWidth=1.25*unit;c.strokeStyle='#fff';c.stroke();
+  }
+  function markers(c,i){
+    const point=details[i];
+    if(!point)return;
+    const k=Math.max(.8,Math.min(canvas.width,canvas.height)/400);
+    function dot(x,y,r,color){
+      c.beginPath();c.arc(x,y,r*k,0,Math.PI*2);
+      c.fillStyle=color;c.fill();c.lineWidth=1.2*k;c.strokeStyle='#202126';c.stroke();
+    }
+    c.save();
+    c.strokeStyle='rgba(25,28,34,.64)';c.lineWidth=k;
+    c.beginPath();c.moveTo(point.bx,point.by);c.lineTo(point.x,point.y);c.stroke();
+    dot(point.x,point.y,3,'#fff');dot(point.bx,point.by,2.25,'#fff');
+    for(const edge of point.edges||[])dot(edge.x,edge.y,2.6,'#4de4f5');
+    c.restore();
+  }
   const shiftX=width=>adjustable()?width*rightPercent/100:0;
   const duration=4000, limit=60, maxPixels=190000;
   let frames=[], state='live', playing=false, start=0, position=0, previous=-1, nextSample=0, noticeTimer;
@@ -16,9 +51,18 @@ const studyPanel=(()=>{
     $('studyNotice').textContent=text;
     if(text&&ms)noticeTimer=setTimeout(()=>notice(''),ms);
   }
+  if(centering()){
+    $('compareIntro').querySelector('p').textContent='指先とチップを見比べる';
+    $('compareIntro').querySelector('span').replaceChildren('Cの動きのまま、指ごとに位置を補正。',document.createElement('br'),'「認識を見る」で自爪との重なりを確認。');
+  }
   function renderControls(){
     const replay=state==='replay';
     document.body.dataset.study=state;
+    $('centerTools').hidden=selected!=='C';
+    $('oldCenter').setAttribute('aria-pressed',String(!auto));
+    $('autoCenter').setAttribute('aria-pressed',String(auto));
+    $('seeCenter').setAttribute('aria-pressed',String(inspect));
+    $('seeCenter').textContent=inspect?'チップに戻る':'認識を見る';
     $('studyAlign').hidden=!(replay && !playing && adjustable());
     for(const b of shifts)b.setAttribute('aria-pressed',String(Number(b.dataset.shift)===rightPercent));
     for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.track===selected));
@@ -32,13 +76,16 @@ const studyPanel=(()=>{
     frames=[];
   }
   function cancel(){
-    discard();state='live';playing=false;notice('');renderControls();
+    details=[];inspect=false;discard();state='live';playing=false;notice('');renderControls();
   }
   function resume(){
     trackingSession++;clearLivePose();cancel();
     if(stream && video.paused)video.play().catch(()=>notice('カメラを開き直してください'));
   }
-  function started(){renderControls();notice('手を映して「4秒で比較」をタップ',3600);}
+  function started(){
+    renderControls();
+    notice(centering()?'「認識を見る」で指とチップの重なりを確認':'手を映して「4秒で比較」をタップ',3600);
+  }
   function capture(now,poses){
     const ratio=Math.min(1,Math.sqrt(maxPixels/(canvas.width*canvas.height)));
     const image=document.createElement('canvas');
@@ -47,7 +94,7 @@ const studyPanel=(()=>{
     const g=image.getContext('2d',{alpha:false});
     if(!g)throw Error('canvas unavailable');
     g.drawImage(canvas,0,0,image.width,image.height);
-    frames.push({time:frames.length?Math.round(now-start):0,image,poses});
+    frames.push({time:frames.length?Math.round(now-start):0,image,poses,points:fingerCenter.snapshot()});
   }
   function sample(now,poses){
     if(state==='record'){
@@ -60,6 +107,8 @@ const studyPanel=(()=>{
           trackingSession++;clearLivePose();
           state='replay';playing=true;position=0;start=now;
           renderControls();notice(adjustable()?'一時停止でチップの横位置を調整できます':'同じ4秒を再生中。ボタンで切り替え',4000);
+          // Enter replay on frame zero, even if paused before the next display tick.
+          return replayFrame(now);
         }
       }else if(elapsed>=nextSample && frames.length<limit){
         try{
@@ -73,9 +122,15 @@ const studyPanel=(()=>{
         }catch(_){cancel();notice('記録を続けられません。ライブで比較できます。');}
       }
     }
-    return poses[selected];
+    return display(poses,fingerCenter.snapshot());
   }
   function drawReplay(now){
+    const poses=replayFrame(now);
+    if(!poses)return;
+    currentPoses=poses;
+    drawNails();
+  }
+  function replayFrame(now){
     if(!frames.length)return;
     if(playing)position=Math.max(0,now-start)%duration;
     let i=frames.length-1;
@@ -84,10 +139,23 @@ const studyPanel=(()=>{
     previous=i;
     const f=frames[i];
     ctx.drawImage(f.image,0,0,canvas.width,canvas.height);
-    currentPoses=f.poses[selected];drawNails();
-    if(playing)seek.value=String(Math.round(position));
+    seek.value=String(Math.round(position));
     $('studyClock').textContent=(position/1000).toFixed(1)+'秒';
+    return display(f.poses,f.points);
   }
+  function switchCenter(value){
+    if(selected!=='C')return;
+    if(value===null)inspect=!inspect;
+    else auto=value;
+    if(state==='live'&&!readEdges())fingerCenter.reset();
+    lastTrailPositions.clear();trails.length=0;
+    renderControls();
+    notice(inspect?'白点は指先と関節　水色は指の両端　白線はチップ':'',4200);
+    if(state==='replay')drawReplay(performance.now());
+  }
+  $('oldCenter').onclick=()=>switchCenter(false);
+  $('autoCenter').onclick=()=>switchCenter(true);
+  $('seeCenter').onclick=()=>switchCenter(null);
   // Repaint the same frame; the original measurements and stored frames stay intact.
   for(const b of shifts)b.onclick=()=>{
     if(state!=='replay'||playing||!adjustable())return;
@@ -96,6 +164,11 @@ const studyPanel=(()=>{
     drawReplay(performance.now());
   };
   for(const b of modes)b.onclick=()=>{
+    if(selected!==b.dataset.track){
+      inspect=false;
+      if(state!=='record')notice('');
+      if(state==='live')fingerCenter.reset();
+    }
     selected=b.dataset.track;lastTrailPositions.clear();trails.length=0;
     renderControls();
     if(state==='replay')drawReplay(performance.now());
@@ -119,6 +192,7 @@ const studyPanel=(()=>{
     playing=!playing;
     if(playing)start=performance.now()-position;
     notice('');renderControls();
+    if(!playing)drawReplay(performance.now());
   };
   seek.oninput=()=>{
     playing=false;position=Number(seek.value);notice('');renderControls();drawReplay(performance.now());
@@ -138,5 +212,5 @@ const studyPanel=(()=>{
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   renderControls();
-  return {cancel,started,sample,drawReplay,shiftX,replaying:()=>state==='replay'};
+  return {cancel,started,sample,drawReplay,shiftX,readEdges,inspecting,markers,outline,replaying:()=>state==='replay'};
 })();
