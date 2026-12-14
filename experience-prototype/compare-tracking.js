@@ -1,6 +1,6 @@
-/* TSUYA • compare 01. One detector, five estimators. All distances in image pixels.
+/* TSUYA • compare 01. One detector, six estimators. All distances in image pixels.
    The A/B estimators keep their original per-draw updates for a fair visual reference.
-   C/D/E advance once per new measurement, so screen refresh rate cannot move the tips. */
+   C/C+/D/E advance once per new measurement, so screen refresh rate cannot move the tips. */
 (function(root){
   'use strict';
   const tips = [4,8,12,16,20];
@@ -143,10 +143,80 @@
       followScalar(s,'ang',angle,band,dt,true,true);
     }
   }
+  // C+ only. Scale comes from knuckle spacing, independently of tip foreshortening.
+  // Keep a separate size ratio for each finger. Palm motion never drives tip position.
+  const tipRatio=[.38,.305,.338,.307,.242];
+  const distance3=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+  function fitScale(model,pts,ref,dt){
+    const path=distance3(pts[5],pts[9])+distance3(pts[9],pts[13])+distance3(pts[13],pts[17]);
+    const span=distance3(pts[5],pts[17]);
+    const observed=.65*span+.35*path;
+    const credible=Number.isFinite(observed)&&span>ref*.33&&observed<ref*1.18&&path<span*1.44;
+    const ratios=model.ratios;
+    if(!model.size)model.size=credible?observed:ref*.76;
+    // Require agreement from more than one dimension before accepting a large zoom.
+    const longitudinal=distance3(pts[0],pts[9]);
+    if(!model.depth && Number.isFinite(longitudinal))model.depth=longitudinal;
+    const side=pts[17], index=pts[5];
+    const axis=Math.atan2(pts[9].y-pts[0].y,pts[9].x-pts[0].x);
+    const flat=Math.abs(index.z-side.z)<model.size*.48;
+    const open=tips.slice(1).filter(k=>{
+      const d=pts[k],j=pts[k-1];
+      return Math.cos(Math.atan2(d.y-j.y,d.x-j.x)-axis)>.68 && gap(d,j)>.15*model.size;
+    }).length>=3;
+    const phase=open?'open':'folded';
+    if(credible && Number.isFinite(longitudinal)){
+      let ratio=observed/model.size;
+      const change=longitudinal/Math.max(1,model.depth);
+      if(model.phase!==phase){model.phase=phase;model.settle=0;}
+      model.settle+=dt;
+      // A roll alone can collapse the projected knuckle row. Do not shrink all
+      // five nails during the few samples that the hand is edge-on.
+      if(!flat||model.settle<.115){
+        ratio=clamp(ratio,Math.min(1,change),Math.max(1,change));
+      }
+      if(Math.abs(ratio-1)>.022){
+        const step=clamp(Math.log(ratio)*alpha(4.8,dt),-1.72*dt,1.72*dt);
+        model.size*=Math.exp(step);
+        model.depth=mix(model.depth,longitudinal,alpha(4.8,dt));
+      }else model.depth=mix(model.depth,longitudinal,alpha(2,dt));
+      if(open && flat && model.settle>.12 && Math.abs(ratio-1)<.07){
+        tips.forEach((tip,i)=>{
+          const a=pts[tip], b=pts[tip-1];
+          const r=gap(a,b)/observed;
+          const aligned=Math.cos(Math.atan2(a.y-b.y,a.x-b.x)-axis);
+          if(aligned<(i===0 ? .42 : .70)||r<tipRatio[i]*.74||r>tipRatio[i]*1.32)return;
+          const sample=clamp(r,tipRatio[i]*.86,tipRatio[i]*1.15);
+          if(Math.abs(sample-ratios[i])>.008)ratios[i]=mix(ratios[i],sample,alpha(.65,dt));
+        });
+      }
+    }
+    return {axis, size:model.size,ratios};
+  }
+
+  function fitSeat(s,pts,tip,i,fit,dt,dir){
+    // When the finger comes back toward the palm, slide the attachment point
+    // back from the end of the finger towards the nail bed. All offsets are in
+    // the local axes of this hand, so the correction mirrors with the camera.
+    if(!dir)return;
+    const bend=clamp((-.08-Math.cos(s.ang-fit.axis))/.70,0,1);
+    const back=bend*(i===0 ? .10 : .255)*s.len;
+    const tipPt=pts[tip], pip=pts[tip-2];
+    const nx=-Math.sin(fit.axis),ny=Math.cos(fit.axis);
+    const lateral=clamp((pip.x-tipPt.x)*nx+(pip.y-tipPt.y)*ny,-.9*s.len,.9*s.len);
+    const side=bend*(i===0?0:.16)*lateral;
+    const x=-back*Math.cos(s.ang)+side*nx, y=-back*Math.sin(s.ang)+side*ny;
+    const gain=alpha(8,dt);
+    if(s.seatX==null){s.seatX=x;s.seatY=y;}
+    else if(Math.hypot(x-s.seatX,y-s.seatY)>s.len*.023){
+      s.seatX=mix(s.seatX,x,gain);s.seatY=mix(s.seatY,y,gain);
+    }
+  }
+
   function candidate(version){
-    const fast=version!=='C', robust=version==='E';
-    let states,last,observed,miss,expiry;
-    function reset(){states=[];last=null;observed=null;miss=false;expiry=robust?150:280;}
+    const fitted=version==='C2', fast=version!=='C'&&!fitted, robust=version==='E'||fitted;
+    let states,last,observed,miss,expiry,model;
+    function reset(){model=fitted?{ratios:tipRatio.slice()}:null;states=[];last=null;observed=null;miss=false;expiry=robust?150:280;}
     reset();
     function expire(t){ if(last!==null && t-last>=expiry) reset(); }
     function measure(hand,t,stamp,w,h,mirror){
@@ -165,6 +235,7 @@
       const ms=clamp(stamp-(observed??stamp-33),1,100),dt=ms/1000;
       if(robust && observed!==null && !miss)expiry=clamp(ms*2.8+40,135,210);
       last=t; observed=stamp; miss=false;
+      const fit=fitted?fitScale(model,pts,ref,dt):null;
       // Roll affects only the projected width, and only when reliable depth is present.
       const cross=gap(pts[5],pts[17]),depth=Math.abs(pts[5].z-pts[17].z);
       const roll=Number.isFinite(depth)&&cross>ref*.14?cross/Math.hypot(cross,depth):1;
@@ -173,12 +244,14 @@
         let s=states[i];
         const angle=Math.atan2(a.y-b.y,a.x-b.x);
         const dir=segment>=Math.max(2*scale,floor*(robust?(s?.weak ? .57 : .42):.3));
-        const length=Math.max(segment,floor);
-        const width=robust?clamp(1-(1-roll)*(i===0 ? .14 : .31),.84,1):1;
+        const length=fitted?fit.size*fit.ratios[i]:Math.max(segment,floor);
+        const width=robust&&!fitted?clamp(1-(1-roll)*(i===0 ? .14 : .31),.84,1):1;
         if(length<4*scale)return;
         if(!s){
-          if(dir && (!robust || segment<ref*.85))
+          if(dir && (!robust || segment<ref*.85)){
             states[i]={x:a.x,y:a.y,dx:0,dy:0,cx:a.x,cy:a.y,noise:scale*1.1,len:length,ang:angle,width,persist:0,base:b,raw:a,weak:false};
+            if(fitted)fitSeat(states[i],pts,tip,i,fit,dt,dir);
+          }
           return;
         }
         if(robust){
@@ -195,7 +268,8 @@
         }
         observeNoise(s,a,b,scale,dt);
         s.raw=a;s.base=b;
-        follow(s,a,dt,fast,scale,ms);
+        // Keep C's resting behavior, reduce lag on a clear translation.
+        follow(s,a,dt,fast||(fitted&&gap(a,s)>.13*s.len),scale,ms);
         s.weak=!dir;
         if(robust){
           if(dir)followDirection(s,angle,dt,scale,stamp);
@@ -209,6 +283,11 @@
         }else if(dir){
           followScalar(s,'ang',angle,Math.max(.036,1.62*scale/s.len,1.27*s.noise/s.len),dt,fast,true);
         }else s.angDrift=0;
+        if(fitted){
+          s.len=length;
+          fitSeat(s,pts,tip,i,fit,dt,dir);
+          return;
+        }
         // Cap impossible size jumps while preserving full design length and the per-finger minimum.
         const target=robust?clamp(length,s.len*Math.exp(-dt*3.6),s.len*Math.exp(dt*3.6)):length;
         followScalar(s,'len',target,Math.max(1.62*scale,.036*s.len,1.27*s.noise),dt,fast);
@@ -217,12 +296,12 @@
     }
     function frame(t){
       expire(t);
-      return states.map(s=>s?{x:s.x,y:s.y,len:s.len,ang:s.ang,width:s.width}:null);
+      return states.map(s=>s?{x:s.x+(s.seatX||0),y:s.y+(s.seatY||0),len:s.len,ang:s.ang,width:s.width}:null);
     }
     return {measure,frame,reset};
   }
   function create(){
-    const filters={A:baseline('A'),B:baseline('B'),C:candidate('C'),D:candidate('D'),E:candidate('E')};
+    const filters={A:baseline('A'),B:baseline('B'),C:candidate('C'),C2:candidate('C2'),D:candidate('D'),E:candidate('E')};
     const entries=Object.entries(filters);
     let geometry=null;
     function reset(){geometry=null;for(const [,filter] of entries)filter.reset();}

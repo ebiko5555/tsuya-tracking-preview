@@ -1,5 +1,5 @@
 /* Local-only visual comparison. Capture the already mirrored background before
-   nail rendering and keep the five simultaneous pose snapshots with that frame. */
+   nail rendering and keep the six simultaneous pose snapshots with that frame. */
 const studyPanel=(()=>{
   const panel=$('study'), record=$('studyRecord'), play=$('playStudy'), seek=$('studyTime');
   const modes=[...panel.querySelectorAll('[data-track]')], lengths=[...panel.querySelectorAll('[data-len]')];
@@ -53,7 +53,7 @@ const studyPanel=(()=>{
         }else{
           trackingSession++;clearLivePose();
           state='replay';playing=true;position=0;start=now;
-          renderControls();notice('同じ4秒を再生中。A〜Eで切り替え',4000);
+          renderControls();notice('同じ4秒を再生中。ボタンで切り替え',4000);
         }
       }else if(elapsed>=nextSample && frames.length<limit){
         try{

@@ -13,7 +13,7 @@ body.camera-started:is(.work-tryon,.source-tryon):not(.photo-frozen):not(.source
   font:400 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.015em;
 }
 #study *{box-sizing:border-box}
-#study .study-row,#study .study-tools{display:grid;gap:2px;grid-template-columns:repeat(5,1fr)}
+#study .study-row,#study .study-tools{display:grid;gap:2px;grid-template-columns:repeat(6,minmax(0,1fr))}
 #study .study-tools{padding-top:3px;border-top:1px solid #ffffff38;margin-top:4px;grid-template-columns:1fr 1fr 1.8fr}
 html[data-language] body #study button{
   font:500 14px/1.35 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif!important;
