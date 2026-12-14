@@ -1897,7 +1897,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 #workLayer .source-entry .source-entry-arrow{min-width:36px}
 #workLayer .source-entry .source-entry-arrow::after{font-size:36px}
 </style>
-<link rel="stylesheet" href="../compare/panel.css?v=3">
+<link rel="stylesheet" href="../compare/panel.css?v=4">
 <script src="compare-tracking.js?v=3"></script>
 </head>
 <body>
@@ -1945,7 +1945,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
     <p class="invite"></p>
     <p class="opening-guide" id="openingGuide"></p>
     <div id="compareIntro">
-      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY 03</div>
+      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY 04</div>
       <p>指先の動きを比べる</p>
       <span>カメラを開き、手を映して「4秒で比較」へ。<br>同じ動きを6通りの追跡で見比べられます。</span>
     </div>
@@ -2265,7 +2265,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const video = document.getElementById('video');
-const BUILD_VERSION = 'track-compare-03';
+const BUILD_VERSION = 'track-compare-04';
 let mode = 'idle';            // idle | live | frozen
 let facing = 'environment';
 let stream = null;
@@ -2737,7 +2737,8 @@ function drawNails(dt=1/60){
       const h = len*0.94*scale*lenPct;
       const pushOut = len*(0.10 + 0.30*(lenPct-1));
       ctx.save();
-      ctx.translate(tx+Math.cos(ang)*pushOut, ty+Math.sin(ang)*pushOut);
+      // Apply the screen-space correction once, after mirroring and before nail rotation.
+      ctx.translate(tx+Math.cos(ang)*pushOut+studyPanel.shiftX(w), ty+Math.sin(ang)*pushOut);
       ctx.rotate(ang+Math.PI/2);
       nailPath(w,h,shape);
       ctx.clip();
@@ -6024,8 +6025,15 @@ updateCmpBadge();
     <input id="studyTime" type="range" min="0" max="3999" step="1" value="0" aria-label="再生位置">
     <output id="studyClock">0.0秒</output>
   </div>
+  <div id="studyAlign" role="group" aria-label="CとC＋の横位置。チップ幅に対して右へ移動" hidden>
+    <span>右へ</span>
+    <button type="button" data-shift="0" aria-label="補正なし">元位置</button>
+    <button type="button" data-shift="5">5%</button>
+    <button type="button" data-shift="10">10%</button>
+    <button type="button" data-shift="15">15%</button>
+  </div>
   <div id="studyNotice" role="status"></div>
 </section>
-<script src="../compare/panel.js?v=3"></script>
+<script src="../compare/panel.js?v=4"></script>
 </body>
 </html>

@@ -45,3 +45,12 @@ body:is([data-study="replay"],[data-study="record"]) #study{bottom:calc(12px + e
   }
   body:is(.work-tryon,.source-tryon).camera-started #liveBtns{left:auto;right:calc(10px + env(safe-area-inset-right));transform:none;gap:7px}
 }
+
+/* Horizontal calibration only appears above a paused C or C+ preview. */
+#studyAlign:not([hidden]){
+  position:absolute;bottom:calc(100% + 7px);left:-1px;right:-1px;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;
+  border:1px solid rgba(255,255,255,.22);padding:4px;background:rgba(12,13,16,.92)
+}
+#studyAlign span{font-size:13px;text-align:center;color:#f2f1ed}
+html[data-language] body #study [data-shift][aria-pressed="true"]{background:#efede6;color:#111}

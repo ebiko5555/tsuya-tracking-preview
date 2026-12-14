@@ -5,6 +5,10 @@ const studyPanel=(()=>{
   const modes=[...panel.querySelectorAll('[data-track]')], lengths=[...panel.querySelectorAll('[data-len]')];
   const params=new URLSearchParams(location.search);
   let selected=modes.find(b=>b.dataset.track===params.get('track'))?.dataset.track||'E';
+  const shifts=[...panel.querySelectorAll('[data-shift]')];
+  let rightPercent=Number(shifts.find(b=>b.dataset.shift===params.get('shift'))?.dataset.shift??10);
+  const adjustable=()=>selected==='C'||selected==='C2';
+  const shiftX=width=>adjustable()?width*rightPercent/100:0;
   const duration=4000, limit=60, maxPixels=190000;
   let frames=[], state='live', playing=false, start=0, position=0, previous=-1, nextSample=0, noticeTimer;
   function notice(text,ms=2700){
@@ -15,6 +19,8 @@ const studyPanel=(()=>{
   function renderControls(){
     const replay=state==='replay';
     document.body.dataset.study=state;
+    $('studyAlign').hidden=!(replay && !playing && adjustable());
+    for(const b of shifts)b.setAttribute('aria-pressed',String(Number(b.dataset.shift)===rightPercent));
     for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.track===selected));
     for(const b of lengths)b.setAttribute('aria-pressed',String(b.dataset.len===inferTryLength(tuneVals)));
     record.textContent=replay?'ライブに戻る':state==='record'?'中止':'4秒で比較';
@@ -53,7 +59,7 @@ const studyPanel=(()=>{
         }else{
           trackingSession++;clearLivePose();
           state='replay';playing=true;position=0;start=now;
-          renderControls();notice('同じ4秒を再生中。ボタンで切り替え',4000);
+          renderControls();notice(adjustable()?'一時停止でチップの横位置を調整できます':'同じ4秒を再生中。ボタンで切り替え',4000);
         }
       }else if(elapsed>=nextSample && frames.length<limit){
         try{
@@ -82,6 +88,13 @@ const studyPanel=(()=>{
     if(playing)seek.value=String(Math.round(position));
     $('studyClock').textContent=(position/1000).toFixed(1)+'秒';
   }
+  // Repaint the same frame; the original measurements and stored frames stay intact.
+  for(const b of shifts)b.onclick=()=>{
+    if(state!=='replay'||playing||!adjustable())return;
+    rightPercent=Number(b.dataset.shift);
+    renderControls();
+    drawReplay(performance.now());
+  };
   for(const b of modes)b.onclick=()=>{
     selected=b.dataset.track;lastTrailPositions.clear();trails.length=0;
     renderControls();
@@ -125,5 +138,5 @@ const studyPanel=(()=>{
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   renderControls();
-  return {cancel,started,sample,drawReplay,replaying:()=>state==='replay'};
+  return {cancel,started,sample,drawReplay,shiftX,replaying:()=>state==='replay'};
 })();
