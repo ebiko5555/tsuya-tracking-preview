@@ -1898,7 +1898,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 #workLayer .source-entry .source-entry-arrow::after{font-size:36px}
 </style>
 <link rel="stylesheet" href="../compare/panel.css?v=1">
-<script src="compare-tracking.js?v=1"></script>
+<script src="compare-tracking.js?v=2"></script>
 </head>
 <body>
 <header>
@@ -1945,7 +1945,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
     <p class="invite"></p>
     <p class="opening-guide" id="openingGuide"></p>
     <div id="compareIntro">
-      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY</div>
+      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY 02</div>
       <p>指先の動きを比べる</p>
       <span>カメラを開き、手を映して「4秒で比較」へ。<br>同じ動きを5通りの追跡で見比べられます。</span>
     </div>
@@ -2265,7 +2265,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const video = document.getElementById('video');
-const BUILD_VERSION = 'track-compare-01';
+const BUILD_VERSION = 'track-compare-02';
 let mode = 'idle';            // idle | live | frozen
 let facing = 'environment';
 let stream = null;
@@ -6013,7 +6013,7 @@ updateCmpBadge();
     <button type="button" data-track="B" aria-label="B 12月14日の前回試作"><b>B</b>前回</button>
     <button type="button" data-track="C" aria-label="C 静止対策"><b>C</b>静止</button>
     <button type="button" data-track="D" aria-label="D 静止と追従"><b>D</b>追従</button>
-    <button type="button" data-track="E" aria-label="E すべての改善"><b>E</b>統合</button>
+    <button type="button" data-track="E" aria-label="E 統合・向き修正版"><b>E</b>統合 2</button>
   </div>
   <div class="study-tools">
     <button data-len="short">SHORT</button><button data-len="long">LONG</button>

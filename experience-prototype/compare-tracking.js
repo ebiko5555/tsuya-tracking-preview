@@ -113,6 +113,36 @@
     if(circular)s[key]=turn(s[key]);
     s[k]*=1-gain;
   }
+  // Distinguish an isolated wrong direction from turning the hand over.
+  // A confirmed change establishes a new direction immediately. Never rotate
+  // through all intermediate angles when the fingertip crosses behind its joint.
+  function followDirection(s,angle,dt,scale,stamp){
+    const da=turn(angle-s.ang), diff=Math.abs(da);
+    const pending=s.proposal;
+    s.proposal=null;
+    if(diff>1.05){
+      const confirmed=pending && stamp-pending.time<=145 &&
+        Math.abs(turn(angle-pending.angle))<1.15;
+      if(!confirmed){s.proposal={angle,time:stamp};return;}
+      s.ang=angle;
+      s.turnUntil=stamp+140;
+      s.angDrift=0;s.angLast=0;
+      return;
+    }
+    // Compare the full angular error against noise before smoothing. Limiting the
+    // error before this check can lock a rotating tip at high detection rates.
+    // A real turn also raises the position-noise estimate. For the next few
+    // measurements, keep that estimate from locking the last part of the turn.
+    const noiseBand=Math.max(.036,1.62*scale/s.len,1.27*s.noise/s.len);
+    const band=stamp<s.turnUntil ? Math.min(.065,noiseBand) : noiseBand;
+    if(diff>Math.min(.57,Math.max(.14,band*2.65))){
+      if(diff>.55)s.turnUntil=stamp+140;
+      s.ang=turn(s.ang+da*alpha(12+12*clamp(diff/.72,0,1),dt));
+      s.angDrift=0;s.angLast=0;
+    }else{
+      followScalar(s,'ang',angle,band,dt,true,true);
+    }
+  }
   function candidate(version){
     const fast=version!=='C', robust=version==='E';
     let states,last,observed,miss,expiry;
@@ -154,7 +184,11 @@
         if(robust){
           // Reject a lone inconsistent tip for one sample. A coherent translation passes immediately.
           const outlier=gap(a,s.raw)>.49*s.len && gap(b,s.base)<.18*s.len;
-          if(outlier && !s.suspect){s.suspect=true;return;}
+          if(outlier && !s.suspect){
+            s.suspect=true;
+            s.proposal=dir?{angle,time:stamp}:null;
+            return;
+          }
           s.suspect=false;
           if(segment>ref*.88){ if((s.bad=(s.bad||0)+ms)>150)states[i]=null;return; }
           s.bad=0;
@@ -163,17 +197,18 @@
         s.raw=a;s.base=b;
         follow(s,a,dt,fast,scale,ms);
         s.weak=!dir;
-        if(dir){
-          const delta=Math.abs(turn(angle-s.ang));
-          // Wait for a second consistent direction before accepting a large rotation.
-          if(robust && delta>1.05 && (s.proposal==null||Math.abs(turn(s.proposal-angle))>.35)){
-            s.proposal=angle;
-          }else{
-            s.proposal=null;
-            const target=robust?s.ang+clamp(turn(angle-s.ang),-dt*10,dt*10):angle;
-            followScalar(s,'ang',target,Math.max(.036,1.62*scale/s.len,1.27*s.noise/s.len),dt,fast,true);
+        if(robust){
+          if(dir)followDirection(s,angle,dt,scale,stamp);
+          else{
+            s.angDrift=0;s.angLast=0;
+            // A foreshortened section cannot lead rotation. Retain a tentative
+            // bearing briefly so that one clear sample can confirm a turn.
+            if(segment>=Math.max(3*scale,.30*floor))s.proposal={angle,time:stamp};
+            else s.proposal=null;
           }
-        }else{s.proposal=null;s.angDrift=0;}
+        }else if(dir){
+          followScalar(s,'ang',angle,Math.max(.036,1.62*scale/s.len,1.27*s.noise/s.len),dt,fast,true);
+        }else s.angDrift=0;
         // Cap impossible size jumps while preserving full design length and the per-finger minimum.
         const target=robust?clamp(length,s.len*Math.exp(-dt*3.6),s.len*Math.exp(dt*3.6)):length;
         followScalar(s,'len',target,Math.max(1.62*scale,.036*s.len,1.27*s.noise),dt,fast);
