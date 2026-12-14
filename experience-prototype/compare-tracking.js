@@ -1,0 +1,212 @@
+/* TSUYA • compare 01. One detector, five estimators. All distances in image pixels.
+   The A/B estimators keep their original per-draw updates for a fair visual reference.
+   C/D/E advance once per new measurement, so screen refresh rate cannot move the tips. */
+(function(root){
+  'use strict';
+  const tips = [4,8,12,16,20];
+  const bones = [[0,5],[0,17],[5,17],[0,9],[0,13],[9,17]];
+  const minRatios = [.240,.173,.188,.173,.143];
+  const clamp = (x,a,b)=>Math.min(b,Math.max(a,x));
+  const mix = (a,b,t)=>a+(b-a)*t;
+  const gap = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const turn = x=>Math.atan2(Math.sin(x),Math.cos(x));
+  const alpha = (hz,dt)=>1- Math.exp(-2*Math.PI*hz*dt);
+  const legacyAlpha = (hz,dt)=>{ const r = 2*Math.PI*hz*dt; return r/(1+r); };
+  const point = (p,w,h,mirror)=>({x:(mirror ? 1-p.x : p.x)*w, y:p.y*h, z:(p.z||0)*w});
+  const size = pts=>Math.max(...bones.map(([a,b])=>gap(pts[a],pts[b])));
+  const valid = hand=>hand?.length===21 && hand.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+  function baseline(version){
+    let lm, last, state;
+    function reset(){ lm=null; last=null; state=[]; }
+    reset();
+    function expire(t){ if(version==='B' && last!==null && t-last>=280)reset(); }
+    function measure(hand,t){
+      expire(t);
+      if(!hand){ if(last!==null && t-last>280)reset(); return; }
+      const dt=clamp((t-(last??t-16))*.001,.001,.1);
+      last=t;
+      if(!lm){lm=hand.map(p=>({x:p.x,y:p.y,vx:0,vy:0}));return;}
+      hand.forEach((p,i)=>{
+        const s=lm[i];
+        for(const ax of ['x','y']){
+          const v='v'+ax, d=p[ax]-s[ax], small=Math.abs(d)<.003;
+          if(small){ s[v]*=.5; if(version==='A')continue; }
+          else s[v]+=legacyAlpha(1,dt)*(d/dt-s[v]);
+          s[ax]+=legacyAlpha(small ? .55 : .55+32*Math.abs(s[v]),dt)*d;
+        }
+      });
+    }
+    function frame(t,w,h,mirror){
+      expire(t);
+      if(!lm)return [];
+      const pts=lm.map(p=>point(p,w,h,mirror)), ref=size(pts);
+      return tips.map((tip,i)=>{
+        const a=pts[tip], b=pts[tip-1], d=gap(a,b), min=ref*minRatios[i];
+        const length=Math.max(d,min), hasDir=version==='A'||d>=Math.max(2,min*.3);
+        if(length<4||(!hasDir&&!state[i]))return null;
+        const angle=hasDir?Math.atan2(a.y-b.y,a.x-b.x):state[i].ang;
+        const s=state[i]|| (state[i]={len:length,ang:angle});
+        const dl=length-s.len, da=version==='A'?((angle-s.ang+Math.PI*3)%(Math.PI*2))-Math.PI:turn(angle-s.ang);
+        if(Math.abs(dl)>s.len*.035)s.len+=dl*Math.min(1,.12+Math.abs(dl)/s.len);
+        if(Math.abs(da)>.035)s.ang+=da*Math.min(1,.15+Math.abs(da)*2);
+        return {x:a.x,y:a.y,len:s.len,ang:s.ang,width:1};
+      });
+    }
+    return {measure,frame,reset};
+  }
+
+  // A small displacement must persist in the same direction to unlock position.
+  // All decisions use distance from this finger's last displayed position, never a palm transform.
+  // The second difference rejects steady motion. Estimate high-frequency uncertainty
+  // in this finger only. A rigid move shared by the tip and the joint is not noise.
+  function observeNoise(s,a,b,scale,dt){
+    const vx=a.x-s.raw.x,vy=a.y-s.raw.y,ux=b.x-s.base.x,uy=b.y-s.base.y;
+    const residual=Math.hypot(vx-ux,vy-uy);
+    if(s.delta){
+      const [x,y,u,v]=s.delta;
+      const acc=Math.hypot(vx-x,vy-y,ux-u,uy-v);
+      const spike=Math.min(s.len*.22,acc*.39);
+      const coherent=residual<Math.max(.5*scale,Math.hypot(vx,vy)*.24);
+      const high=coherent ? 0 : spike;
+      s.noise=mix(s.noise,high,alpha(high>s.noise?2.15:1.35,dt));
+    }
+    s.delta=[vx,vy,ux,uy];
+  }
+  function follow(s,p,dt,fast,scale,elapsed){
+    const dx=p.x-s.x,dy=p.y-s.y,d=Math.hypot(dx,dy);
+    const band=Math.max(.72*scale,Math.min(2.1*scale,.029*s.len),s.noise*1.18);
+    const prior=Math.hypot(s.dx,s.dy);
+    const aligned=dx*s.dx+dy*s.dy > .96*d*prior;
+    s.persist=aligned?s.persist+elapsed:0;
+    const inertia=alpha(1.5,dt);
+    s.cx=mix(s.cx,p.x,inertia);s.cy=mix(s.cy,p.y,inertia);
+    const drift=Math.hypot(s.cx-s.x,s.cy-s.y);
+    // Keep early, alternating samples below the unlock threshold. A persistent
+    // movement can still release the lock even if it is smaller than that threshold.
+    const sustained=drift>Math.max(1.55*scale,band*1.12) && d>band*.72;
+    const micro=s.persist>=100 && drift>band*.42;
+    const continuing=s.glide && aligned && d<=prior*1.15 && d>.03*scale;
+    const large=d>Math.max(6*scale,band*2.45);
+    s.dx=dx;s.dy=dy;
+    if(!large && !sustained && !continuing && !micro){s.glide=0;return;}
+    const run=fast?clamp((d/band-1.3)/4,0,1):0;
+    const gain=alpha(fast?3.05+run*11:1.15+Math.min(4,d/band*.45),dt);
+    // Suppress an isolated sample when uncertainty is high.
+    const trust=large||continuing||micro ? 1 : clamp(1-s.noise/Math.max(d,.1),.12,1);
+    s.x+=mix(s.cx-s.x,dx,trust)*gain;
+    s.y+=mix(s.cy-s.y,dy,trust)*gain;
+    if(large){s.cx=p.x;s.cy=p.y;}
+    s.glide=1;
+  }
+  // Independent hysteresis for angle, length and foreshortening. Positions never unlock rotation.
+  function followScalar(s,key,value,threshold,dt,fast,circular=false){
+    const d=circular?turn(value-s[key]):value-s[key];
+    const e=Math.abs(d)/threshold;
+    const k=key+'Drift';
+    const prev=key+'Last';
+    const continuing=d*s[prev]>0 && Math.abs(d)<Math.abs(s[prev]) && e>.27;
+    s[k]=mix(s[k]||0,d,alpha(1.9,dt));
+    if(!continuing && e<=2.65 && Math.abs(s[k])<threshold*1.12){s[prev]=0;return;}
+    s[prev]=d;
+    const gain=alpha((fast?3:1.7)+Math.min(fast?12:6,e*.86),dt);
+    s[key]+=d*gain;
+    if(circular)s[key]=turn(s[key]);
+    s[k]*=1-gain;
+  }
+  function candidate(version){
+    const fast=version!=='C', robust=version==='E';
+    let states,last,observed,miss,expiry;
+    function reset(){states=[];last=null;observed=null;miss=false;expiry=robust?150:280;}
+    reset();
+    function expire(t){ if(last!==null && t-last>=expiry) reset(); }
+    function measure(hand,t,stamp,w,h,mirror){
+      expire(t);
+      // The result belongs to the frame sent, not to the time the callback ran.
+      if(robust && (t-stamp>=180 || (observed!==null && stamp<=observed)))return;
+      if(!hand){miss=true;return;}
+      const pts=hand.map(p=>point(p,w,h,mirror)), ref=size(pts);
+      if(ref<12)return;
+      const scale=Math.max(.5,Math.min(w,h)/720);
+      if(robust && last!==null){
+        // Re-entering far away must not interpolate across the gap.
+        const jumps=states.filter((s,i)=>s && gap(s,pts[tips[i]])>Math.max(ref*.56,s.len*2)).length;
+        if((miss && (jumps>=2 || t-last>105))||jumps>=4) reset();
+      }
+      const ms=clamp(stamp-(observed??stamp-33),1,100),dt=ms/1000;
+      if(robust && observed!==null && !miss)expiry=clamp(ms*2.8+40,135,210);
+      last=t; observed=stamp; miss=false;
+      // Roll affects only the projected width, and only when reliable depth is present.
+      const cross=gap(pts[5],pts[17]),depth=Math.abs(pts[5].z-pts[17].z);
+      const roll=Number.isFinite(depth)&&cross>ref*.14?cross/Math.hypot(cross,depth):1;
+      tips.forEach((tip,i)=>{
+        const a=pts[tip], b=pts[tip-1], segment=gap(a,b), floor=ref*minRatios[i];
+        let s=states[i];
+        const angle=Math.atan2(a.y-b.y,a.x-b.x);
+        const dir=segment>=Math.max(2*scale,floor*(robust?(s?.weak ? .57 : .42):.3));
+        const length=Math.max(segment,floor);
+        const width=robust?clamp(1-(1-roll)*(i===0 ? .14 : .31),.84,1):1;
+        if(length<4*scale)return;
+        if(!s){
+          if(dir && (!robust || segment<ref*.85))
+            states[i]={x:a.x,y:a.y,dx:0,dy:0,cx:a.x,cy:a.y,noise:scale*1.1,len:length,ang:angle,width,persist:0,base:b,raw:a,weak:false};
+          return;
+        }
+        if(robust){
+          // Reject a lone inconsistent tip for one sample. A coherent translation passes immediately.
+          const outlier=gap(a,s.raw)>.49*s.len && gap(b,s.base)<.18*s.len;
+          if(outlier && !s.suspect){s.suspect=true;return;}
+          s.suspect=false;
+          if(segment>ref*.88){ if((s.bad=(s.bad||0)+ms)>150)states[i]=null;return; }
+          s.bad=0;
+        }
+        observeNoise(s,a,b,scale,dt);
+        s.raw=a;s.base=b;
+        follow(s,a,dt,fast,scale,ms);
+        s.weak=!dir;
+        if(dir){
+          const delta=Math.abs(turn(angle-s.ang));
+          // Wait for a second consistent direction before accepting a large rotation.
+          if(robust && delta>1.05 && (s.proposal==null||Math.abs(turn(s.proposal-angle))>.35)){
+            s.proposal=angle;
+          }else{
+            s.proposal=null;
+            const target=robust?s.ang+clamp(turn(angle-s.ang),-dt*10,dt*10):angle;
+            followScalar(s,'ang',target,Math.max(.036,1.62*scale/s.len,1.27*s.noise/s.len),dt,fast,true);
+          }
+        }else{s.proposal=null;s.angDrift=0;}
+        // Cap impossible size jumps while preserving full design length and the per-finger minimum.
+        const target=robust?clamp(length,s.len*Math.exp(-dt*3.6),s.len*Math.exp(dt*3.6)):length;
+        followScalar(s,'len',target,Math.max(1.62*scale,.036*s.len,1.27*s.noise),dt,fast);
+        if(robust)followScalar(s,'width',width,.019,dt,true);
+      });
+    }
+    function frame(t){
+      expire(t);
+      return states.map(s=>s?{x:s.x,y:s.y,len:s.len,ang:s.ang,width:s.width}:null);
+    }
+    return {measure,frame,reset};
+  }
+  function create(){
+    const filters={A:baseline('A'),B:baseline('B'),C:candidate('C'),D:candidate('D'),E:candidate('E')};
+    const entries=Object.entries(filters);
+    let geometry=null;
+    function reset(){geometry=null;for(const [,filter] of entries)filter.reset();}
+    function check(w,h,mirror){
+      const key=w+'x'+h+'/'+mirror;
+      if(key!==geometry){reset();geometry=key;}
+    }
+    function measure(hand,t,stamp,w,h,mirror){
+      check(w,h,mirror);
+      const input=valid(hand)?hand:null;
+      for(const [,filter] of entries)filter.measure(input,t,stamp,w,h,mirror);
+    }
+    function frame(t,w,h,mirror){
+      check(w,h,mirror);
+      const result={};
+      for(const [key,filter] of entries)result[key]=filter.frame(t,w,h,mirror);
+      return result;
+    }
+    return {measure,frame,reset};
+  }
+  root.TsuyaComparison={create};
+})(globalThis);

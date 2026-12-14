@@ -1,0 +1,47 @@
+#compareIntro,#study{display:none}
+body.work-tryon #compareIntro{display:block;z-index:2;position:relative;max-width:33rem;margin:0 0 23px;color:#fff}
+#compareIntro div{font:500 11px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.18em;opacity:.86}
+#compareIntro p{font:400 clamp(25px,7.7vw,38px)/1.45 var(--tsuya-text-face),serif;letter-spacing:.03em;margin:8px 0 14px}
+#compareIntro span{display:block;font:400 clamp(13px,3.8vw,16px)/1.8 -apple-system,BlinkMacSystemFont,sans-serif;color:#e1e1de;letter-spacing:.01em}
+body.work-tryon #startOverlay .invite,body.work-tryon #openingGuide{display:none}
+body.work-tryon #startOverlay{padding:0 max(21px,5%) calc(56px + env(safe-area-inset-bottom))}
+body.work-tryon #startOverlay #status{font-size:14px;color:#eee;max-width:95%;line-height:1.55}
+body.camera-started:is(.work-tryon,.source-tryon):not(.photo-frozen):not(.source-planning) #study{
+  display:block;position:fixed;z-index:52;left:50%;transform:translateX(-50%);width:min(436px,calc(100% - 24px));
+  bottom:calc(97px + env(safe-area-inset-bottom));background:rgba(12,13,16,.89);color:#f7f5ee;
+  border:1px solid rgba(255,255,255,.22);padding:4px;
+  font:400 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.015em;
+}
+#study *{box-sizing:border-box}
+#study .study-row,#study .study-tools{display:grid;gap:2px;grid-template-columns:repeat(5,1fr)}
+#study .study-tools{padding-top:3px;border-top:1px solid #ffffff38;margin-top:4px;grid-template-columns:1fr 1fr 1.8fr}
+html[data-language] body #study button{
+  font:500 14px/1.35 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif!important;
+  letter-spacing:.015em;background:transparent;color:#f9f8f4;padding:3px 0;border:0;margin:0;
+  min-height:44px;min-width:0;box-shadow:none;cursor:pointer;touch-action:manipulation;
+}
+#study .study-row b{display:block;font:500 15px/1.25 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.05em}
+html[data-language] body #study [data-track][aria-pressed="true"]{background:#efede6;color:#111}
+html[data-language] body #study [data-len]{font-size:13px!important;color:#aaa}
+html[data-language] body #study [data-len][aria-pressed="true"]{color:#fff;text-decoration:underline;text-underline-offset:5px}
+html[data-language] body #study #studyRecord{border-left:1px solid #ffffff38}
+#studyRecord::before{content:"";width:8px;height:8px;display:inline-block;border:1px solid currentColor;margin:0 7px 1px 0;border-radius:50%}
+body[data-study="record"] #studyRecord::before{background:#eda390;border-color:#eda390;border-radius:0}
+body[data-study="replay"] #studyRecord::before{display:none}
+#studyNotice{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:100%;
+  background:rgba(9,10,12,.8);font-size:13px;text-align:center;padding:7px 10px;pointer-events:none}
+#studyNotice:empty,#scrub{display:none}
+body[data-study="replay"] #scrub{display:flex;align-items:center;gap:10px;border-top:1px solid #ffffff35;padding:0 10px}
+#studyTime{flex:1;min-width:0;accent-color:#f2f1ed;height:38px;cursor:pointer;touch-action:none}
+#studyClock{font-variant-numeric:tabular-nums;min-width:43px;text-align:right;color:#ddd}
+body:is([data-study="replay"],[data-study="record"]) #liveBtns{display:none!important}
+body:is([data-study="replay"],[data-study="record"]) #study{bottom:calc(12px + env(safe-area-inset-bottom))!important}
+@media(max-height:520px) and (orientation:landscape){
+  body.work-tryon #startOverlay{padding-bottom:8px;padding-left:calc(20px + env(safe-area-inset-left))}
+  body.work-tryon #compareIntro{margin-bottom:12px}#compareIntro p{font-size:24px;margin:5px 0}#compareIntro span{font-size:13px}
+  body.work-tryon .opening-mark{display:none}
+  body.camera-started:is(.work-tryon,.source-tryon):not(.photo-frozen):not(.source-planning) #study{
+    width:min(43vw,340px);bottom:calc(7px + env(safe-area-inset-bottom));left:calc(9px + env(safe-area-inset-left));transform:none
+  }
+  body:is(.work-tryon,.source-tryon).camera-started #liveBtns{left:auto;right:calc(10px + env(safe-area-inset-right));transform:none;gap:7px}
+}
