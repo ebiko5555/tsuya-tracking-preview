@@ -7,21 +7,48 @@ const studyPanel=(()=>{
   let selected=modes.find(b=>b.dataset.track===params.get('track'))?.dataset.track||'E';
   const shifts=[...panel.querySelectorAll('[data-shift]')];
   let rightPercent=Number(shifts.find(b=>b.dataset.shift===params.get('shift'))?.dataset.shift??10);
-  let auto=params.get('fit')==='1', inspect=false, details=[];
-  const centering=()=>selected==='C' && auto;
+  let fit=params.get('fit')==='nail'?'nail':params.get('fit')==='1'?'finger':'fixed';
+  let inspect=false, details=[];
+  const centering=()=>selected==='C' && fit!=='fixed';
+  const byNail=()=>selected==='C' && fit==='nail';
+  const readNails=()=>byNail()||state==='record';
   const inspecting=()=>selected==='C' && inspect;
   const readEdges=()=>centering()||inspecting()||state==='record';
-  const adjustable=()=>selected==='C2'||(selected==='C'&&!auto);
+  const adjustable=()=>selected==='C2'||(selected==='C'&&fit==='fixed');
   // Each frame keeps its own measurements for paused and live comparison.
-  // Only the across-finger component changes. Never edit the stored C pose.
+  // Keep C's motion, direction and size untouched. Never edit a saved pose.
   function display(poses,points){
     details=points;
     if(!centering())return poses[selected];
+    if(byNail()){
+      const count=points.filter((point,i)=>point.bed?.fresh && poses.C[i]).length;
+      const label=count?'候補'+count+'本':poses.C.some(Boolean)?'指で補正':'';
+      if($('nailCount').textContent!==label)$('nailCount').textContent=label;
+    }
     return poses.C.map((p,i)=>{
-      if(!p||!points[i]?.offset)return p;
-      const d=points[i].offset*p.len;
+      const point=points[i];
+      if(!p||!point)return p;
+      let shift=point.offset;
+      if(byNail()&&point.bed){
+        const bed=point.bed,delta=bed.x-shift;
+        // The centre of the nail and that of the finger often coincide.
+        // Suppress small disagreements, particularly on an already steady C.
+        const dead=point.paired ? .038 : .012;
+        const weight=Math.min(1,Math.max(0,(Math.abs(delta)-dead)/.06));
+        shift+=bed.blend*weight*delta;
+      }
+      if(!shift)return p;
+      const d=shift*p.len;
       return {...p,x:p.x-Math.sin(p.ang)*d,y:p.y+Math.cos(p.ang)*d};
     });
+  }
+  function seat(i,len,height,original){
+    const bed=details[i]?.bed;
+    if(!byNail()||!bed)return original;
+    // nailPath ends at +0.56 * height. Hold that edge at the measured
+    // cuticle when the wearer switches between SHORT and LONG.
+    const delta=.56*height-bed.depth*len-original;
+    return original+bed.blend*Math.max(-.26*len,Math.min(.26*len,delta));
   }
   function outline(c){
     const unit=Math.max(.8,Math.min(canvas.width,canvas.height)/400);
@@ -41,6 +68,18 @@ const studyPanel=(()=>{
     c.beginPath();c.moveTo(point.bx,point.by);c.lineTo(point.x,point.y);c.stroke();
     dot(point.x,point.y,3,'#fff');dot(point.bx,point.by,2.25,'#fff');
     for(const edge of point.edges||[])dot(edge.x,edge.y,2.6,'#4de4f5');
+    if(byNail()&&point.bed?.fresh){
+      const bed=point.bed, dx=point.x-point.bx,dy=point.y-point.by;
+      const len=Math.hypot(dx,dy),w=bed.half*len,y=bed.depth*len;
+      c.translate(point.x,point.y);c.rotate(Math.atan2(dy,dx)+Math.PI/2);
+      c.translate(bed.x*len,0);
+      const side=y-.52*w, top=Math.max(len*.05,y-len*.46);
+      c.beginPath();c.moveTo(-w,top);c.lineTo(-w,side);
+      c.quadraticCurveTo(0,y+.52*w,w,side);c.lineTo(w,top);
+      c.strokeStyle='#443126';c.lineWidth=3*k;c.stroke();
+      c.strokeStyle='#ffdb63';c.lineWidth=1.7*k;c.stroke();
+      dot(0,y,2.7,'#ffdb63');
+    }
     c.restore();
   }
   const shiftX=width=>adjustable()?width*rightPercent/100:0;
@@ -51,7 +90,10 @@ const studyPanel=(()=>{
     $('studyNotice').textContent=text;
     if(text&&ms)noticeTimer=setTimeout(()=>notice(''),ms);
   }
-  if(centering()){
+  if(byNail()){
+    $('compareIntro').querySelector('p').textContent='自爪の根元に合わせる';
+    $('compareIntro').querySelector('span').replaceChildren('爪が見えるように手の甲をカメラへ。',document.createElement('br'),'「認識を見る」で黄色の線を確認できます。');
+  }else if(centering()){
     $('compareIntro').querySelector('p').textContent='指先とチップを見比べる';
     $('compareIntro').querySelector('span').replaceChildren('Cの動きのまま、指ごとに位置を補正。',document.createElement('br'),'「認識を見る」で自爪との重なりを確認。');
   }
@@ -59,8 +101,10 @@ const studyPanel=(()=>{
     const replay=state==='replay';
     document.body.dataset.study=state;
     $('centerTools').hidden=selected!=='C';
-    $('oldCenter').setAttribute('aria-pressed',String(!auto));
-    $('autoCenter').setAttribute('aria-pressed',String(auto));
+    $('oldCenter').setAttribute('aria-pressed',String(fit==='fixed'));
+    $('autoCenter').setAttribute('aria-pressed',String(fit==='finger'));
+    $('nailFit').setAttribute('aria-pressed',String(fit==='nail'));
+    if(!byNail()||!details.length)$('nailCount').textContent='';
     $('seeCenter').setAttribute('aria-pressed',String(inspect));
     $('seeCenter').textContent=inspect?'チップに戻る':'認識を見る';
     $('studyAlign').hidden=!(replay && !playing && adjustable());
@@ -146,15 +190,17 @@ const studyPanel=(()=>{
   function switchCenter(value){
     if(selected!=='C')return;
     if(value===null)inspect=!inspect;
-    else auto=value;
+    else fit=value;
     if(state==='live'&&!readEdges())fingerCenter.reset();
     lastTrailPositions.clear();trails.length=0;
     renderControls();
-    notice(inspect?'白点は指先と関節　水色は指の両端　白線はチップ':'',4200);
+    const hint=byNail()?'黄色は自爪の候補　白線はチップ　水色は指の両端':'白点は指先と関節　水色は指の両端　白線はチップ';
+    notice(inspect?hint:byNail()?'爪の境目が見えない指は、指の中心で補正':'',4200);
     if(state==='replay')drawReplay(performance.now());
   }
-  $('oldCenter').onclick=()=>switchCenter(false);
-  $('autoCenter').onclick=()=>switchCenter(true);
+  $('oldCenter').onclick=()=>switchCenter('fixed');
+  $('autoCenter').onclick=()=>switchCenter('finger');
+  $('nailFit').onclick=()=>switchCenter('nail');
   $('seeCenter').onclick=()=>switchCenter(null);
   // Repaint the same frame; the original measurements and stored frames stay intact.
   for(const b of shifts)b.onclick=()=>{
@@ -212,5 +258,5 @@ const studyPanel=(()=>{
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   renderControls();
-  return {cancel,started,sample,drawReplay,shiftX,readEdges,inspecting,markers,outline,replaying:()=>state==='replay'};
+  return {cancel,started,sample,drawReplay,shiftX,readEdges,readNails,seat,inspecting,markers,outline,replaying:()=>state==='replay'};
 })();

@@ -56,7 +56,7 @@ body:is([data-study="replay"],[data-study="record"]) #study{bottom:calc(12px + e
 html[data-language] body #study [data-shift][aria-pressed="true"]{background:#efede6;color:#111}
 
 #centerTools:not([hidden]){
-  display:grid;grid-template-columns:1fr 1fr 1.17fr;gap:2px;align-items:center;
+  display:grid;grid-template-columns:.85fr 1fr .9fr 1.32fr;gap:2px;align-items:center;
   border-top:1px solid #ffffff38;padding-top:3px;margin-top:4px
 }
 html[data-language] body #study #centerTools button{font-size:13px!important}
@@ -64,3 +64,6 @@ html[data-language] body #study #centerTools [aria-pressed="true"]{background:#e
 html[data-language] body #study #centerTools #seeCenter{border-left:1px solid #ffffff38}
 html[data-language] body #study #centerTools #seeCenter[aria-pressed="true"]{background:#20383b;color:#aff4fc}
 #studyAlign:not([hidden])~#studyNotice:not(:empty){bottom:calc(100% + 67px)}
+
+#nailCount:not(:empty){display:block;font-size:10px;line-height:1.2;letter-spacing:.03em}
+#nailFit[aria-pressed="false"] #nailCount{display:none}

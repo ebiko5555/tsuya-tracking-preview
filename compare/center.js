@@ -1,8 +1,8 @@
 /* Read five strips from the very frame used for hand detection, before any
    artwork or skin effects. Distances are in tip-to-joint lengths, in the
-   finger's own coordinate system. These edges describe fingers, not nails. */
+   finger's own coordinate system. An extended strip lets nail.js also inspect the cuticle. */
 const fingerCenter=(()=>{
-  const W=64,H=12,S=32;
+  const W=64,S=32;
   let surface,g,prior=[],latest=[],last=-Infinity,geometry;
   function reset(){prior=[];latest=[];last=-Infinity;}
   function axes(hand,w,h){
@@ -12,12 +12,13 @@ const fingerCenter=(()=>{
       return {x,y,bx:b.x*w,by:b.y*h,len,nx:-dy/len,ny:dx/len};
     });
   }
-  function read(image,points,w,h){
+  function read(image,points,w,h,H){
     if(!g){
       surface=document.createElement('canvas');
       surface.width=W;surface.height=5*H;
       g=surface.getContext('2d',{willReadFrequently:true});
     }
+    if(surface.height!==5*H)surface.height=5*H;
     g.setTransform(1,0,0,1,0,0);
     g.clearRect(0,0,W,5*H);
     for(const [i,p] of points.entries()){
@@ -34,9 +35,9 @@ const fingerCenter=(()=>{
   }
   // Seek two persistent colour transitions straddling the finger. A single
   // edge, a cropped strip, or two edges that disagree across rows are unsafe.
-  function edges(pixels,index){
+  function edges(pixels,index,H){
     const rows=[],scores=new Float32Array(W);
-    for(let j=0;j<H;j+=3){
+    for(let j=0;j<12;j+=3){
       const start=(index*H+j)*W*4;
       for(let x=4;x<=W-4;x++){
         let r=0,g=0,b=0;
@@ -71,13 +72,14 @@ const fingerCenter=(()=>{
     const avg=k=>good.reduce((sum,r)=>sum+r[k],0)/good.length;
     return {left:(avg('l')-S)/S,right:(avg('r')-S)/S,offset:avg('offset')/S};
   }
-  function measure(image,hand,stamp,w,h,mirror){
+  function measure(image,hand,stamp,w,h,mirror,nails=false){
     const key=w+'x'+h+'/'+mirror;
     if(key!==geometry||stamp-last>200){reset();geometry=key;}
     if(hand?.length!==21||!hand.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y))){reset();return;}
     const points=axes(hand,w,h);
+    const H=nails?32:12;
     let pixels;
-    try{pixels=read(image,points,w,h);}catch(_){/* Keep C available without pixel readback. */}
+    try{pixels=read(image,points,w,h,H);}catch(_){/* Keep C available without pixel readback. */}
     const dt=Math.min(90,Math.max(1,stamp-last));
     last=stamp;
     latest=points.map((p,i)=>{
@@ -87,7 +89,7 @@ const fingerCenter=(()=>{
         s=prior[i]={value:0,seen:-Infinity};
       Object.assign(s,{x,y,nx,ny});
       const crowded=points.some(q=>q!==p && Math.hypot(q.x-x,q.y-y)<.56*len);
-      const pair=pixels&&!crowded&&len>=14?edges(pixels,i):null;
+      const pair=pixels&&!crowded&&len>=14?edges(pixels,i,H):null;
       if(pair && s.prev!=null && Math.abs(pair.offset-s.prev)<.065){
         const target=Math.max(-.20,Math.min(.20,(pair.offset+s.prev)/2));
         if(Math.abs(target-s.value)>.014)s.value+=(target-s.value)*(1-Math.exp(-dt/95));
@@ -98,7 +100,15 @@ const fingerCenter=(()=>{
       }
       s.prev=pair?.offset;
       const sign=mirror?-1:1;
-      return {x:mirror?w-x:x,y,bx:mirror?w-p.bx:p.bx,by:p.by,
+      let bed=null;
+      if(nails&&!crowded&&len>=24){
+        const candidate=nailBed.find(pixels,i,pair,s.value);
+        const stable=nailBed.follow(s,candidate,stamp,dt);
+        if(stable)bed={...stable,x:sign*stable.x};
+      }else{
+        s.probe=s.bed=null;s.blend=s.run=0;
+      }
+      return {x:mirror?w-x:x,y,bx:mirror?w-p.bx:p.bx,by:p.by,bed,
         offset:sign*s.value,paired:s.seen===stamp,
         edges:s.seen===stamp?[pair.left,pair.right].map(t=>({
           x:mirror?w-(x+len*(nx*t-ny*.22)):x+len*(nx*t-ny*.22),

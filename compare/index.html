@@ -1897,7 +1897,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 #workLayer .source-entry .source-entry-arrow{min-width:36px}
 #workLayer .source-entry .source-entry-arrow::after{font-size:36px}
 </style>
-<link rel="stylesheet" href="../compare/panel.css?v=5">
+<link rel="stylesheet" href="../compare/panel.css?v=6">
 <script src="compare-tracking.js?v=3"></script>
 </head>
 <body>
@@ -1945,7 +1945,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
     <p class="invite"></p>
     <p class="opening-guide" id="openingGuide"></p>
     <div id="compareIntro">
-      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY 05</div>
+      <div>TSUYA &nbsp; / &nbsp; TRACKING STUDY 06</div>
       <p>指先の動きを比べる</p>
       <span>カメラを開き、手を映して「4秒で比較」へ。<br>同じ動きを6通りの追跡で見比べられます。</span>
     </div>
@@ -2265,7 +2265,7 @@ html[data-language="en"] #workLayer .artwork-try-entry{font-family:var(--tsuya-t
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const video = document.getElementById('video');
-const BUILD_VERSION = 'track-compare-05';
+const BUILD_VERSION = 'track-compare-06';
 let mode = 'idle';            // idle | live | frozen
 let facing = 'environment';
 let stream = null;
@@ -2338,7 +2338,7 @@ function ensureLive(){
       if(pendingSession !== trackingSession || mode !== 'live') return;
       const hand=res.multiHandLandmarks?.[0];
       estimators.measure(hand,performance.now(),pendingStamp,canvas.width,canvas.height,mirrored());
-      if(studyPanel.readEdges())fingerCenter.measure(res.image,hand,pendingStamp,canvas.width,canvas.height,mirrored());
+      if(studyPanel.readEdges())fingerCenter.measure(res.image,hand,pendingStamp,canvas.width,canvas.height,mirrored(),studyPanel.readNails());
     });
     liveReady = liveHands.initialize().catch(error=>{liveReady=null;throw error;});
   }
@@ -2736,7 +2736,7 @@ function drawNails(dt=1/60){
       const shape = tuneVals.sculptShape;
       const w = len*(0.54 - 0.06*(lenPct-1))*scale*width;
       const h = len*0.94*scale*lenPct;
-      const pushOut = len*(0.10 + 0.30*(lenPct-1));
+      const pushOut = studyPanel.seat(fi,len,h,len*(0.10 + 0.30*(lenPct-1)));
       ctx.save();
       // The original C preset still allows the fixed horizontal comparison.
       ctx.translate(tx+Math.cos(ang)*pushOut+studyPanel.shiftX(w), ty+Math.sin(ang)*pushOut);
@@ -6025,8 +6025,9 @@ updateCmpBadge();
     <button type="button" data-track="E" aria-label="E 統合・向き修正版"><b>E</b>統合 2</button>
   </div>
   <div id="centerTools" role="group" aria-label="Cの位置と認識" hidden>
-    <button type="button" id="oldCenter">前回のC</button>
+    <button type="button" id="oldCenter" aria-label="前回のCの横位置補正">右補正</button>
     <button type="button" id="autoCenter">指の中心</button>
+    <button type="button" id="nailFit">自爪<small id="nailCount"></small></button>
     <button type="button" id="seeCenter">認識を見る</button>
   </div>
   <div class="study-tools">
@@ -6046,7 +6047,8 @@ updateCmpBadge();
   </div>
   <div id="studyNotice" role="status"></div>
 </section>
-<script src="../compare/center.js?v=5"></script>
-<script src="../compare/panel.js?v=5"></script>
+<script src="../compare/nail.js?v=6"></script>
+<script src="../compare/center.js?v=6"></script>
+<script src="../compare/panel.js?v=6"></script>
 </body>
 </html>
