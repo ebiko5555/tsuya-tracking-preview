@@ -35,6 +35,8 @@ const studyPanel=(()=>{
   let inspect=false, details=[];
   const centering=()=>selected==='C' && fit!=='fixed';
   const byNail=()=>selected==='C' && fit==='nail';
+  // Keep SHORT's proportions; enlarge only the chip worn on the natural nail.
+  const chipScale=()=>byNail() && tuneVals.sculptLen===TRY_LENGTHS.short ? 1.09 : 1;
   const readNails=()=>byNail()||state==='record';
   const inspecting=()=>selected==='C' && inspect;
   const readEdges=()=>centering()||inspecting()||state==='record';
@@ -284,5 +286,5 @@ const studyPanel=(()=>{
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   renderControls();
-  return {cancel,started,sample,drawReplay,shiftX,readEdges,readNails,seat,inspecting,markers,outline,replaying:()=>state==='replay'};
+  return {cancel,started,sample,drawReplay,shiftX,readEdges,readNails,seat,chipScale,inspecting,markers,outline,replaying:()=>state==='replay'};
 })();

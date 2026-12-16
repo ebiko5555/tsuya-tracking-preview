@@ -2727,7 +2727,7 @@ function drawNails(dt=1/60){
   sparkT = performance.now()/1000;
   const alpha = tuneVals.opacity/100;
   const gloss = tuneVals.gloss/100;
-  const scale = tuneVals.nailSize/100;
+  const scale = tuneVals.nailSize/100*studyPanel.chipScale();
   currentPoses.forEach((pose,fi)=>{
       if(!pose)return;
       const hi=0;
@@ -6049,6 +6049,6 @@ updateCmpBadge();
 </section>
 <script src="../compare/nail.js?v=7"></script>
 <script src="../compare/center.js?v=6"></script>
-<script src="../compare/panel.js?v=7"></script>
+<script src="../compare/panel.js?v=8"></script>
 </body>
 </html>
