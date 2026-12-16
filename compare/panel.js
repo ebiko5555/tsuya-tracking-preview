@@ -35,8 +35,15 @@ const studyPanel=(()=>{
   let inspect=false, details=[];
   const centering=()=>selected==='C' && fit!=='fixed';
   const byNail=()=>selected==='C' && fit==='nail';
-  // Keep SHORT's proportions; enlarge only the chip worn on the natural nail.
-  const chipScale=()=>byNail() && tuneVals.sculptLen===TRY_LENGTHS.short ? 1.09 : 1;
+  // A fitted SHORT and LONG cover the same nail width. Their heights differ.
+  function chipGeometry(lenPct,scale){
+    const short=TRY_LENGTHS.short/100, long=TRY_LENGTHS.long/100;
+    if(byNail() && (lenPct===short || lenPct===long)){
+      const enlarged=scale*1.09;
+      return {widthLength:short,widthScale:enlarged,heightScale:lenPct===short?enlarged:scale};
+    }
+    return {widthLength:lenPct,widthScale:scale,heightScale:scale};
+  }
   const readNails=()=>byNail()||state==='record';
   const inspecting=()=>selected==='C' && inspect;
   const readEdges=()=>centering()||inspecting()||state==='record';
@@ -286,5 +293,5 @@ const studyPanel=(()=>{
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   renderControls();
-  return {cancel,started,sample,drawReplay,shiftX,readEdges,readNails,seat,chipScale,inspecting,markers,outline,replaying:()=>state==='replay'};
+  return {cancel,started,sample,drawReplay,shiftX,readEdges,readNails,seat,chipGeometry,inspecting,markers,outline,replaying:()=>state==='replay'};
 })();

@@ -2727,15 +2727,15 @@ function drawNails(dt=1/60){
   sparkT = performance.now()/1000;
   const alpha = tuneVals.opacity/100;
   const gloss = tuneVals.gloss/100;
-  const scale = tuneVals.nailSize/100*studyPanel.chipScale();
+  const lenPct = tuneVals.sculptLen/100;
+  const geometry = studyPanel.chipGeometry(lenPct,tuneVals.nailSize/100);
   currentPoses.forEach((pose,fi)=>{
       if(!pose)return;
       const hi=0;
       const {x:tx,y:ty,len,ang,width}=pose;
-      const lenPct = tuneVals.sculptLen/100;
       const shape = tuneVals.sculptShape;
-      const w = len*(0.54 - 0.06*(lenPct-1))*scale*width;
-      const h = len*0.94*scale*lenPct;
+      const w = len*(0.54 - 0.06*(geometry.widthLength-1))*geometry.widthScale*width;
+      const h = len*0.94*geometry.heightScale*lenPct;
       const pushOut = studyPanel.seat(fi,len,h,len*(0.10 + 0.30*(lenPct-1)));
       ctx.save();
       // The original C preset still allows the fixed horizontal comparison.
@@ -6049,6 +6049,6 @@ updateCmpBadge();
 </section>
 <script src="../compare/nail.js?v=7"></script>
 <script src="../compare/center.js?v=6"></script>
-<script src="../compare/panel.js?v=8"></script>
+<script src="../compare/panel.js?v=9"></script>
 </body>
 </html>
