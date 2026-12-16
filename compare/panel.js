@@ -4,10 +4,34 @@ const studyPanel=(()=>{
   const panel=$('study'), record=$('studyRecord'), play=$('playStudy'), seek=$('studyTime');
   const modes=[...panel.querySelectorAll('[data-track]')], lengths=[...panel.querySelectorAll('[data-len]')];
   const params=new URLSearchParams(location.search);
+  // Carry only the controls across a round trip to this artwork. Keep the
+  // original links and let an explicit trial selection take precedence.
+  const returnKey='tsuya.compare.retry';
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(returnKey));
+    if(saved && params.get('work')!==saved.work){
+      sessionStorage.removeItem(returnKey);
+      if(params.get('try')===saved.work && !['track','fit','shift'].some(k=>params.has(k))){
+        for(const k of ['track','fit','shift'])params.set(k,saved[k]);
+      }
+    }
+  }catch(_){/* Storage may be disabled. Normal navigation still works. */}
   let selected=modes.find(b=>b.dataset.track===params.get('track'))?.dataset.track||'E';
   const shifts=[...panel.querySelectorAll('[data-shift]')];
   let rightPercent=Number(shifts.find(b=>b.dataset.shift===params.get('shift'))?.dataset.shift??10);
   let fit=params.get('fit')==='nail'?'nail':params.get('fit')==='1'?'finger':'fixed';
+  for(const id of ['globalBack','tryWorkBack']){
+    $(id).addEventListener('click',event=>{
+      if(!document.body.classList.contains('work-tryon'))return;
+      const work=new URL(event.currentTarget.href).searchParams.get('work');
+      if(!work)return;
+      try{
+        sessionStorage.setItem(returnKey,JSON.stringify({
+          work,track:selected,fit:fit==='finger'?'1':fit,shift:rightPercent
+        }));
+      }catch(_){/* Back must work even without storage. */}
+    });
+  }
   let inspect=false, details=[];
   const centering=()=>selected==='C' && fit!=='fixed';
   const byNail=()=>selected==='C' && fit==='nail';
@@ -43,12 +67,14 @@ const studyPanel=(()=>{
     });
   }
   function seat(i,len,height,original){
+    if(!byNail())return original;
     const bed=details[i]?.bed;
-    if(!byNail()||!bed)return original;
-    // nailPath ends at +0.56 * height. Hold that edge at the measured
-    // cuticle when the wearer switches between SHORT and LONG.
-    const delta=.56*height-bed.depth*len-original;
-    return original+bed.blend*Math.max(-.26*len,Math.min(.26*len,delta));
+    // Anchor the root, including during acquisition and fade-out. The
+    // fallback is C's original LONG root at the current artwork scale.
+    const ref=TRY_LENGTHS.long/100;
+    const fallback=len*(.56*.94*ref*tuneVals.nailSize/100-(.10+.30*(ref-1)));
+    const correction=bed?bed.blend*Math.max(-.26*len,Math.min(.26*len,fallback-bed.depth*len)):0;
+    return .56*height-fallback+correction;
   }
   function outline(c){
     const unit=Math.max(.8,Math.min(canvas.width,canvas.height)/400);

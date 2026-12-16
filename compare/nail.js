@@ -101,6 +101,7 @@ const nailBed=(()=>{
 
   // Keep all correction distances in the finger's axes. Only repeated
   // agreement can take over from C. No raw camera pixels are retained.
+  const holdMs=115;
   function follow(s,candidate,stamp,dt){
     const old=s.probe;
     s.probe=candidate;
@@ -108,7 +109,10 @@ const nailBed=(()=>{
       Math.abs(old.depth-candidate.depth)<.095&&Math.abs(old.half-candidate.half)<.08;
     s.run=match?(s.run||0)+1:0;
     if(s.run>=2){
-      const p=s.bed;
+      // An expired estimate may still be fading. Do not mix it into the
+      // first confirmed measurement of a newly acquired nail.
+      const reacquired=s.run===2 && stamp-s.good>=holdMs;
+      const p=reacquired?null:s.bed;
       const gain=1-Math.exp(-dt/110);
       const q={};
       for(const k of ['x','depth','half']){
@@ -118,7 +122,7 @@ const nailBed=(()=>{
       s.bed=q;s.good=stamp;
     }
     if(!s.bed)return null;
-    const fresh=stamp-s.good<115;
+    const fresh=stamp-s.good<holdMs;
     s.blend=(s.blend||0)+(Number(fresh)-(s.blend||0))*(1-Math.exp(-dt/85));
     if(!fresh&&s.blend<.035){s.bed=null;s.blend=0;return null;}
     return {...s.bed,blend:s.blend,fresh};
